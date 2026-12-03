@@ -1,4 +1,4 @@
-# 編譯成 classes.dex 並推到手機的 /data/local/tmp/hfptool.dex
+﻿# 編譯成 classes.dex 並推到手機的 /data/local/tmp/hfptool.dex
 # 需要 Android Studio（JDK）和 Android SDK（platform 37、build-tools 36）
 $ErrorActionPreference = 'Stop'
 $sdk = "$env:LOCALAPPDATA\Android\Sdk"
