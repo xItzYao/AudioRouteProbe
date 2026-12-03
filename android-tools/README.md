@@ -17,7 +17,8 @@
 adb shell "CLASSPATH=/data/local/tmp/hfptool.dex app_process / HfpTool off"
 adb shell "CLASSPATH=/data/local/tmp/hfptool.dex setsid nohup app_process / HfpTool mix > /data/local/tmp/mix.log 2>&1 < /dev/null &"
 adb shell cat /data/local/tmp/mix.log                       # 看轉送狀態
-adb shell "kill \$(pidof app_process)"                       # 不要用 pkill -f：會連自己的 shell 一起殺掉
+adb shell "ps -A -o PID,ARGS | grep 'HfpTool mi[x]'"           # 找轉送程式的 PID，再 adb shell kill <PID>
+# 不要用 pkill -f（會連自己的 shell 一起殺掉），也不要 kill $(pidof app_process)（別的 App 也可能用 app_process）
 adb shell "CLASSPATH=/data/local/tmp/hfptool.dex app_process / HfpTool on"
 ```
 
