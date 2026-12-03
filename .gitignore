@@ -3,3 +3,8 @@
 build/
 Payload/
 logic_check
+android-app/.gradle/
+android-app/build/
+android-app/app/build/
+android-app/local.properties
+*.apk

@@ -3,6 +3,8 @@ name: Build IPA
 on:
   push:
     branches: [main]
+    # Android 的東西不用 macOS 重編 iOS
+    paths-ignore: ['android-app/**', 'android-tools/**', '.github/workflows/android.yml', '**/*.md']
   workflow_dispatch:
 
 concurrency:

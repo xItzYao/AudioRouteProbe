@@ -1,0 +1,33 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.audiorouteprobe.mixer'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'com.audiorouteprobe.mixer'
+        minSdk 31
+        targetSdk 35
+        versionCode 1
+        versionName '0.1.0'
+    }
+
+    // 固定的 debug 金鑰：每次 CI 編出來的 APK 簽章一樣，才能直接蓋過去安裝
+    signingConfigs {
+        debug {
+            storeFile file('debug.keystore')
+            storePassword 'android'
+            keyAlias 'androiddebugkey'
+            keyPassword 'android'
+        }
+    }
+    buildTypes {
+        debug { signingConfig signingConfigs.debug }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}

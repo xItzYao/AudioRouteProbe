@@ -6,25 +6,25 @@
 |---|---|
 | `status` | 看耳機「通話（HFP）」目前允許還是禁止 |
 | `off` / `on` | 關掉／打開耳機的通話功能，只留音樂（A2DP）。等於舊版 Android 藍牙設定的「電話通話」開關 |
-| `mix` | **混音轉送**：分兩路攔下通話語音（Discord）和媒體（YT Music），各自乘上倍率後混成一條媒體播放，指定送到耳機 A2DP。通話中手機音量鍵（通話音量）當整體音量 |
+| `daemon` | **背景程式**：在 127.0.0.1:47123 等「跑步混音」App（`android-app/`）下指令。開啟時關掉耳機 HFP，並分兩路攔下通話語音（Discord）和媒體（YT Music），乘上倍率後混成一條媒體播放，指定送到耳機 A2DP |
 
 第二個參數是耳機名稱關鍵字，預設 `X200BT`。
 
 ## 用法
 
 ```powershell
-.\build.ps1      # 編譯並推到 /data/local/tmp/hfptool.dex
-adb shell "CLASSPATH=/data/local/tmp/hfptool.dex app_process / HfpTool off"
-adb shell "CLASSPATH=/data/local/tmp/hfptool.dex setsid nohup app_process / HfpTool mix > /data/local/tmp/mix.log 2>&1 < /dev/null &"
-adb shell cat /data/local/tmp/mix.log                       # 看轉送狀態
-adb shell "ps -A -o PID,ARGS | grep 'HfpTool mi[x]'"           # 找轉送程式的 PID，再 adb shell kill <PID>
-# 不要用 pkill -f（會連自己的 shell 一起殺掉），也不要 kill $(pidof app_process)（別的 App 也可能用 app_process）
-adb shell "CLASSPATH=/data/local/tmp/hfptool.dex app_process / HfpTool on"
+.uild.ps1      # 編譯並推到 /data/local/tmp/hfptool.dex
+.\start.ps1      # 啟動（或重新啟動）背景程式；手機重開機後要再執行一次
 ```
 
-- 倍率設定檔 `/data/local/tmp/mix.conf`：`voice=2.0`（通話語音倍率）、`music=0.6`（通話中的音樂倍率），每行一個，每秒重讀、改了立刻生效。
-- `mix` 拔掉傳輸線也會繼續跑；手機重開機就要再啟動一次。程式結束時系統自動撤銷攔截。
+之後用手機上的「跑步混音」App 開關、調音量。背景程式只接受這個 App 和 adb shell 的連線（從 `/proc/net/tcp` 查連線的 uid）。
+
+- 協定是一行一個指令：`status`、`on`、`off`、`set master|voice|music <倍率>`。用 adb 測：`adb shell "printf 'status
+' | toybox nc -q 2 127.0.0.1 47123"`
+- 倍率存在 `/data/local/tmp/mix.conf`，背景程式重開會沿用。
+- 背景程式拔掉傳輸線也會繼續跑。它被結束時系統自動撤銷攔截；下次啟動時如果發現耳機通話停在關閉，會自動打開。
 - `stubs/` 是 `AudioPolicy` 等系統 API 的空殼，只用來編譯，不會打包進 dex。
+- 停止背景程式要用它自己的 PID（`start.ps1` 就是這樣做）。不要用 `pkill -f`（會連下指令的 shell 一起殺掉），也不要 `kill $(pidof app_process)`（別的 App 也可能用 app_process）。
 
 ## 已測過、不要再試
 
