@@ -1,0 +1,5 @@
+*.ipa
+*.xcodeproj
+build/
+Payload/
+logic_check
