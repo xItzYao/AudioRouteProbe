@@ -13,7 +13,7 @@
 ## 用法
 
 ```powershell
-.uild.ps1      # 編譯並推到 /data/local/tmp/hfptool.dex
+.\build.ps1      # 編譯並推到 /data/local/tmp/hfptool.dex
 .\start.ps1      # 啟動（或重新啟動）背景程式；手機重開機後要再執行一次
 ```
 
