@@ -10,35 +10,48 @@ import android.media.audiopolicy.AudioMixingRule;
 import android.media.audiopolicy.AudioPolicy;
 import android.os.Looper;
 
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileReader;
 import java.lang.reflect.Constructor;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
 
 /**
- * 混音轉送：把其他 App 的聲音（Discord 通話語音、YT Music 等媒體）攔下來，
- * 再用本程式自己的一條「媒體」播放指定送到耳機的 A2DP。
+ * 混音轉送：把其他 App 的聲音攔下來，自己混音後用一條「媒體」播放指定送到耳機的 A2DP。
  *
- * 搭配 HfpTool off：耳機沒有通話功能 → Discord 用手機麥克風、不會切 HFP；
- * Android 通話中會把聲音都送到手機，這裡把它們轉回 A2DP。
+ * 分兩路攔：通話語音（Discord）和媒體（YT Music 等），各自有音量倍率；
+ * 通話中手機音量鍵控制的是「通話音量」，這裡拿它當整體音量，所以音量鍵照樣能調。
  *
- * 以 adb shell 身分執行（需要 MODIFY_AUDIO_ROUTING、CAPTURE_AUDIO_OUTPUT、
- * CAPTURE_VOICE_COMMUNICATION_OUTPUT）。程式結束時系統會自動撤銷攔截，聲音恢復原狀。
+ * 搭配 HfpTool off：耳機沒有通話功能 → Discord 用手機麥克風、不會切 HFP。
+ * 以 adb shell 身分執行；程式結束時系統自動撤銷攔截，聲音恢復原狀。
+ *
+ * 倍率設定檔 /data/local/tmp/mix.conf（每秒重讀，改了立刻生效）：
+ *   voice=2.0   通話語音倍率
+ *   music=0.6   通話中的音樂倍率（沒有通話時音樂一律 1.0）
  */
 final class Mixer {
     static final int RATE = 48000;
+    static final int FRAME = 480; // 10 ms
     static final int RULE_MATCH_ATTRIBUTE_USAGE = 1;
     static final int RULE_MATCH_UID = 4;
     static final int ROUTE_FLAG_LOOP_BACK = 2;
     static final int SHELL_UID = 2000;
+    static final String CONF = "/data/local/tmp/mix.conf";
 
-    static final int[] USAGES = {
+    static final int[] VOICE_USAGES = {
             AudioAttributes.USAGE_VOICE_COMMUNICATION,
             AudioAttributes.USAGE_VOICE_COMMUNICATION_SIGNALLING,
+    };
+    static final int[] MEDIA_USAGES = {
             AudioAttributes.USAGE_MEDIA,
             AudioAttributes.USAGE_GAME,
             AudioAttributes.USAGE_UNKNOWN,
     };
+
+    static float voiceGain = 2.0f;
+    static float musicGainInCall = 0.6f;
 
     static void run(Context ctx, String match) throws Exception {
         Constructor<AudioManager> c = AudioManager.class.getDeclaredConstructor(Context.class);
@@ -52,25 +65,16 @@ final class Mixer {
         }
         log("耳機 A2DP：" + a2dp.getProductName());
 
-        // 攔截規則：上面那些用途的聲音都攔，但不攔自己（shell uid）播的，否則會自己攔自己
-        AudioMixingRule.Builder rb = new AudioMixingRule.Builder();
-        for (int u : USAGES) {
-            rb.addRule(new AudioAttributes.Builder().setUsage(u).build(), RULE_MATCH_ATTRIBUTE_USAGE);
-        }
-        rb.excludeMixRule(RULE_MATCH_UID, SHELL_UID);
-        rb.voiceCommunicationCaptureAllowed(true);
-
         AudioFormat fmt = new AudioFormat.Builder()
                 .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
                 .setSampleRate(RATE)
                 .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
                 .build();
-        AudioMix mix = new AudioMix.Builder(rb.build())
-                .setFormat(fmt)
-                .setRouteFlags(ROUTE_FLAG_LOOP_BACK)
-                .build();
+        AudioMix voiceMix = loopback(VOICE_USAGES, true, fmt);
+        AudioMix mediaMix = loopback(MEDIA_USAGES, false, fmt);
         AudioPolicy policy = new AudioPolicy.Builder(ctx)
-                .addMix(mix)
+                .addMix(voiceMix)
+                .addMix(mediaMix)
                 .setLooper(Looper.getMainLooper())
                 .build();
 
@@ -79,11 +83,10 @@ final class Mixer {
             log("註冊攔截失敗（" + status + "）");
             System.exit(3);
         }
-        log("攔截已啟動");
+        log("攔截已啟動（通話、媒體分開）");
 
-        AudioRecord rec = policy.createAudioRecordSink(mix);
-        int frame = 480; // 10 ms
-        int bytes = frame * 4;
+        AudioRecord voiceRec = policy.createAudioRecordSink(voiceMix);
+        AudioRecord mediaRec = policy.createAudioRecordSink(mediaMix);
         AudioTrack track = new AudioTrack.Builder()
                 .setAudioAttributes(new AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_MEDIA)
@@ -92,50 +95,126 @@ final class Mixer {
                 .setAudioFormat(fmt)
                 .setTransferMode(AudioTrack.MODE_STREAM)
                 .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
-                .setBufferSizeInBytes(Math.max(bytes * 8,
+                .setBufferSizeInBytes(Math.max(FRAME * 4 * 8,
                         AudioTrack.getMinBufferSize(RATE, AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_16BIT) * 2))
                 .build();
         track.setPreferredDevice(a2dp);
 
-        rec.startRecording();
+        voiceRec.startRecording();
+        mediaRec.startRecording();
         track.play();
-        log("轉送中：其他 App 的聲音 → 本程式 → " + a2dp.getProductName() + "（A2DP）");
+        log("轉送中 → " + a2dp.getProductName() + "（A2DP）");
 
-        short[] buf = new short[frame * 2];
-        long lastReport = 0;
-        int peak = 0;
-        long frames = 0;
+        short[] voice = new short[FRAME * 2];
+        short[] media = new short[FRAME * 2];
+        short[] out = new short[FRAME * 2];
+        long lastReport = 0, lastConf = 0;
+        int voicePeak = 0, mediaPeak = 0;
+        float master = 1f;
         String lastRoute = "";
+
         while (true) {
-            int n = rec.read(buf, 0, buf.length);
-            if (n < 0) {
-                log("讀取失敗 " + n + "，結束");
+            int nv = voiceRec.read(voice, 0, voice.length);
+            int nm = mediaRec.read(media, 0, media.length);
+            if (nv < 0 || nm < 0) {
+                log("讀取失敗（通話 " + nv + "，媒體 " + nm + "），結束");
                 break;
             }
-            for (int i = 0; i < n; i++) peak = Math.max(peak, Math.abs((int) buf[i]));
-            frames += n / 2;
-            track.write(buf, 0, n);
+            int n = Math.max(nv, nm);
+            for (int i = nv; i < n; i++) voice[i] = 0;
+            for (int i = nm; i < n; i++) media[i] = 0;
 
             long now = System.currentTimeMillis();
+            boolean inCall = am.getMode() == AudioManager.MODE_IN_COMMUNICATION
+                    || am.getMode() == AudioManager.MODE_IN_CALL;
+            if (now - lastConf >= 1000) {
+                readConf();
+                master = inCall ? callVolume(am) : 1f;
+                lastConf = now;
+            }
+            float gv = voiceGain * master;
+            float gm = (inCall ? musicGainInCall : 1f) * master;
+
+            for (int i = 0; i < n; i++) {
+                voicePeak = Math.max(voicePeak, Math.abs((int) voice[i]));
+                mediaPeak = Math.max(mediaPeak, Math.abs((int) media[i]));
+                out[i] = softClip(voice[i] * gv + media[i] * gm);
+            }
+            track.write(out, 0, n);
+
             if (now - lastReport >= 5000) {
                 AudioDeviceInfo routed = track.getRoutedDevice();
                 String route = routed == null ? "?" : typeName(routed.getType());
                 if (!route.equals(lastRoute)) {
                     log("轉送的聲音實際走：" + route);
                     if (routed != null && routed.getType() != AudioDeviceInfo.TYPE_BLUETOOTH_A2DP) {
-                        // 系統把我們改走別的裝置：再要求一次 A2DP（耳機可能重連過，重新找）
                         AudioDeviceInfo again = findA2dp(am, match);
                         if (again != null) track.setPreferredDevice(again);
                     }
                     lastRoute = route;
                 }
-                log(String.format(Locale.US, "  最近 5 秒：音量峰值 %d%%，模式 %s",
-                        peak * 100 / 32767, modeName(am.getMode())));
-                peak = 0;
+                log(String.format(Locale.US, "  通話 %d%%｜音樂 %d%%｜%s｜整體音量 %d%%｜倍率 通話×%.1f 音樂×%.1f",
+                        voicePeak * 100 / 32767, mediaPeak * 100 / 32767,
+                        inCall ? "通話中" : "沒有通話", Math.round(master * 100),
+                        voiceGain, inCall ? musicGainInCall : 1f));
+                voicePeak = 0;
+                mediaPeak = 0;
                 lastReport = now;
             }
         }
         System.exit(4);
+    }
+
+    static AudioMix loopback(int[] usages, boolean voice, AudioFormat fmt) {
+        AudioMixingRule.Builder rb = new AudioMixingRule.Builder();
+        for (int u : usages) {
+            rb.addRule(new AudioAttributes.Builder().setUsage(u).build(), RULE_MATCH_ATTRIBUTE_USAGE);
+        }
+        // 不攔自己（shell uid）播的，否則會自己攔自己
+        rb.excludeMixRule(RULE_MATCH_UID, SHELL_UID);
+        if (voice) rb.voiceCommunicationCaptureAllowed(true);
+        return new AudioMix.Builder(rb.build())
+                .setFormat(fmt)
+                .setRouteFlags(ROUTE_FLAG_LOOP_BACK)
+                .build();
+    }
+
+    /** 通話音量（通話中音量鍵調的就是它）換成 0～1 的倍率：最大 0 dB，每格平均分配 30 dB */
+    static float callVolume(AudioManager am) {
+        int max = am.getStreamMaxVolume(AudioManager.STREAM_VOICE_CALL);
+        int min = am.getStreamMinVolume(AudioManager.STREAM_VOICE_CALL);
+        int cur = am.getStreamVolume(AudioManager.STREAM_VOICE_CALL);
+        if (max <= min) return 1f;
+        float x = (cur - min) / (float) (max - min);
+        return (float) Math.pow(10, -30 * (1 - x) / 20);
+    }
+
+    /** 超過 80% 以後慢慢壓，不會硬削波破音 */
+    static short softClip(float x) {
+        float s = x / 32768f;
+        float a = Math.abs(s);
+        if (a > 0.8f) {
+            a = 0.8f + 0.2f * (float) Math.tanh((a - 0.8f) / 0.2f);
+            s = Math.signum(s) * a;
+        }
+        return (short) Math.round(s * 32767f);
+    }
+
+    static void readConf() {
+        File f = new File(CONF);
+        if (!f.exists()) return;
+        try (BufferedReader r = new BufferedReader(new FileReader(f))) {
+            String line;
+            while ((line = r.readLine()) != null) {
+                String[] kv = line.trim().split("=");
+                if (kv.length != 2) continue;
+                float v = Float.parseFloat(kv[1].trim());
+                if (v < 0 || v > 8) continue;
+                if (kv[0].trim().equals("voice")) voiceGain = v;
+                if (kv[0].trim().equals("music")) musicGainInCall = v;
+            }
+        } catch (Exception ignored) {
+        }
     }
 
     static AudioDeviceInfo findA2dp(AudioManager am, String match) {
@@ -149,15 +228,6 @@ final class Mixer {
     static void log(String s) {
         System.out.println(new SimpleDateFormat("HH:mm:ss", Locale.US).format(new Date()) + " " + s);
         System.out.flush();
-    }
-
-    static String modeName(int m) {
-        switch (m) {
-            case AudioManager.MODE_NORMAL: return "一般";
-            case AudioManager.MODE_IN_CALL: return "電話通話";
-            case AudioManager.MODE_IN_COMMUNICATION: return "網路通話";
-            default: return String.valueOf(m);
-        }
     }
 
     static String typeName(int t) {

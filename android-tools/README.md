@@ -6,7 +6,7 @@
 |---|---|
 | `status` | 看耳機「通話（HFP）」目前允許還是禁止 |
 | `off` / `on` | 關掉／打開耳機的通話功能，只留音樂（A2DP）。等於舊版 Android 藍牙設定的「電話通話」開關 |
-| `mix` | **混音轉送**：攔下其他 App 的聲音（Discord 通話語音、媒體），用自己的一條媒體播放指定送到耳機 A2DP |
+| `mix` | **混音轉送**：分兩路攔下通話語音（Discord）和媒體（YT Music），各自乘上倍率後混成一條媒體播放，指定送到耳機 A2DP。通話中手機音量鍵（通話音量）當整體音量 |
 
 第二個參數是耳機名稱關鍵字，預設 `X200BT`。
 
@@ -21,6 +21,9 @@ adb shell "kill \$(pidof app_process)"                       # 不要用 pkill -
 adb shell "CLASSPATH=/data/local/tmp/hfptool.dex app_process / HfpTool on"
 ```
 
+- 倍率設定檔 `/data/local/tmp/mix.conf`（`voice=2.0`、`music=0.6`，每秒重讀）：`adb shell "printf 'voice=3
+music=0.5
+' > /data/local/tmp/mix.conf"`
 - `mix` 拔掉傳輸線也會繼續跑；手機重開機就要再啟動一次。程式結束時系統自動撤銷攔截。
 - `stubs/` 是 `AudioPolicy` 等系統 API 的空殼，只用來編譯，不會打包進 dex。
 
