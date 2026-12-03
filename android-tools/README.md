@@ -21,9 +21,7 @@ adb shell "kill \$(pidof app_process)"                       # 不要用 pkill -
 adb shell "CLASSPATH=/data/local/tmp/hfptool.dex app_process / HfpTool on"
 ```
 
-- 倍率設定檔 `/data/local/tmp/mix.conf`（`voice=2.0`、`music=0.6`，每秒重讀）：`adb shell "printf 'voice=3
-music=0.5
-' > /data/local/tmp/mix.conf"`
+- 倍率設定檔 `/data/local/tmp/mix.conf`：`voice=2.0`（通話語音倍率）、`music=0.6`（通話中的音樂倍率），每行一個，每秒重讀、改了立刻生效。
 - `mix` 拔掉傳輸線也會繼續跑；手機重開機就要再啟動一次。程式結束時系統自動撤銷攔截。
 - `stubs/` 是 `AudioPolicy` 等系統 API 的空殼，只用來編譯，不會打包進 dex。
 
