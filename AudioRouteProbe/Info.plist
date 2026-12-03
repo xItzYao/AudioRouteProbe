@@ -39,6 +39,8 @@
 	</array>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>測試「iPhone 麥克風收音＋藍牙耳機高音質輸出」能不能同時成立。聲音不會被錄下或傳出去。</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Discord 網頁版要開視訊時才會用到。</string>
 	<key>UIFileSharingEnabled</key>
 	<true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>

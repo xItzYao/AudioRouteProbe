@@ -104,6 +104,21 @@ final class Probe: ObservableObject {
     func reassert(trigger: String) {
         reassertCount += 1
         log("↻ 重新請求（\(trigger)，第 \(reassertCount) 次）")
+        // 先只換麥克風：通話在本 App 的網頁裡時，這樣最不會打斷通話
+        if category == .playAndRecord && preferBuiltInMic,
+           let mic = session.availableInputs?.first(where: { $0.portType == .builtInMic }) {
+            do {
+                try session.setPreferredInput(mic)
+                log("  先只指定內建麥克風 → 成功")
+            } catch {
+                logError("  先只指定內建麥克風", error)
+            }
+            refresh()
+            if routeKind != .hfp {
+                log("  結果：\(RouteText.label(routeKind))，\(Int(sampleRate)) Hz（只換麥克風就夠了）")
+                return
+            }
+        }
         configureAndActivate(step: "重新請求")
         if !engine.isRunning { rebuildEngine() }
         refresh()
