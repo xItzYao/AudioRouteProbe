@@ -26,11 +26,19 @@ jobs:
         with:
           gradle-version: '8.10.2'
 
-      - name: Build APK
-        run: gradle -p android-app assembleDebug --no-daemon
+      - name: Build APKs
+        run: gradle -p android-app assembleDebug assembleRelease --no-daemon
 
-      - name: Upload APK
+      # debug：用這次 runner 的臨時金鑰簽章，方便測試
+      - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
           name: RunMixer-apk
           path: android-app/app/build/outputs/apk/debug/app-debug.apk
+
+      # release：未簽章，發行前在本機用私人金鑰簽
+      - name: Upload unsigned release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: RunMixer-release-unsigned
+          path: android-app/app/build/outputs/apk/release/app-release-unsigned.apk
