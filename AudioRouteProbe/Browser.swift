@@ -10,12 +10,9 @@ enum Site {
     var url: URL {
         URL(string: self == .discord ? "https://discord.com/app" : "https://music.youtube.com")!
     }
-    /// Discord 在手機版網頁只會叫你裝 App：用電腦版
-    var desktop: Bool { self == .discord }
 }
 
 final class WebHolder: NSObject, WKUIDelegate, WKNavigationDelegate {
-    static let desktopUA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15"
 
     let webView: WKWebView
     let site: Site
@@ -28,10 +25,11 @@ final class WebHolder: NSObject, WKUIDelegate, WKNavigationDelegate {
         config.allowsInlineMediaPlayback = true
         config.mediaTypesRequiringUserActionForPlayback = []
         config.websiteDataStore = .default()
-        if site.desktop { config.defaultWebpagePreferences.preferredContentMode = .desktop }
+        // 手機版網頁，並讓網站把這裡當成 iPhone 的 Safari（電腦版在手機上排版會壞）
+        config.defaultWebpagePreferences.preferredContentMode = .mobile
+        config.applicationNameForUserAgent = "Version/18.0 Mobile/15E148 Safari/604.1"
         webView = WKWebView(frame: .zero, configuration: config)
         super.init()
-        if site.desktop { webView.customUserAgent = Self.desktopUA }
         webView.uiDelegate = self
         webView.navigationDelegate = self
         webView.allowsBackForwardNavigationGestures = true
