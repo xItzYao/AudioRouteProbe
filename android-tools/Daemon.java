@@ -288,8 +288,11 @@ final class Daemon {
         try (Socket sock = s) {
             int uid = uidOf(sock.getPort());
             if (uid != 2000 && uid != appUid()) {
-                log("拒絕 uid " + uid + " 的連線");
-                return;
+                appUid = -1; // App 重新安裝過 uid 會變：重查一次
+                if (uid != appUid()) {
+                    log("拒絕 uid " + uid + " 的連線");
+                    return;
+                }
             }
             BufferedReader in = new BufferedReader(new InputStreamReader(sock.getInputStream(), StandardCharsets.UTF_8));
             OutputStream out = sock.getOutputStream();
