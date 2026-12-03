@@ -50,7 +50,10 @@ final class Mixer {
 
     private final AudioManager am;
     private final Context ctx;
-    private final String match;
+    /** 耳機名稱關鍵字；空白＝任何 A2DP 輸出 */
+    volatile String match;
+    /** 耳機藍牙位址（Daemon 開啟時設定）；比名稱可靠 */
+    volatile String address = "";
     private AudioPolicy policy;
     private Thread worker;
     private volatile boolean running;
@@ -71,7 +74,7 @@ final class Mixer {
     synchronized String start() throws Exception {
         if (running) return null;
         AudioDeviceInfo a2dp = findA2dp();
-        if (a2dp == null) return "找不到「" + match + "」的 A2DP 輸出（耳機沒連上？）";
+        if (a2dp == null) return "找不到藍牙耳機的 A2DP 輸出（耳機沒連上？）";
 
         AudioFormat fmt = new AudioFormat.Builder()
                 .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
@@ -212,12 +215,24 @@ final class Mixer {
         return (short) Math.round(s * 32767f);
     }
 
+    /** 這次要用的耳機（藍牙位址優先，名稱備用） */
     AudioDeviceInfo findA2dp() {
+        return findA2dp(address, match);
+    }
+
+    /** 位址相符的 A2DP 輸出；沒有位址時比名稱（空白＝任何一個） */
+    AudioDeviceInfo findA2dp(String addr, String name) {
+        boolean hasAddr = addr != null && !addr.isEmpty();
+        boolean hasName = name != null && !name.isEmpty();
+        AudioDeviceInfo byName = null;
         for (AudioDeviceInfo d : am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) {
-            if (d.getType() == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
-                    && String.valueOf(d.getProductName()).contains(match)) return d;
+            if (d.getType() != AudioDeviceInfo.TYPE_BLUETOOTH_A2DP) continue;
+            if (hasAddr && addr.equalsIgnoreCase(d.getAddress())) return d;
+            String product = String.valueOf(d.getProductName());
+            if (byName == null && (!hasName || product.contains(name))) byName = d;
         }
-        return null;
+        // 有位址卻對不到：只在也有名稱時才用名稱備用（系統有時會遮住位址）
+        return hasAddr && !hasName ? null : byName;
     }
 
     static String typeName(int t) {

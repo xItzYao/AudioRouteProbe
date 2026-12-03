@@ -16,7 +16,7 @@ import java.lang.reflect.Method;
  * 用 adb shell 的權限（BLUETOOTH_PRIVILEGED）設定某副藍牙耳機的「通話（HFP）」連線政策，
  * 等於舊版 Android 藍牙設定頁裡的「電話通話」開關。
  *
- * 執行：adb shell CLASSPATH=/data/local/tmp/hfptool.dex app_process / HfpTool <status|off|on> [名稱關鍵字]
+ * 執行：adb shell CLASSPATH=/data/local/tmp/hfptool.dex app_process / HfpTool <status|off|on> <耳機名稱關鍵字>
  */
 public class HfpTool {
     static final int POLICY_FORBIDDEN = 0;
@@ -52,13 +52,17 @@ public class HfpTool {
 
     public static void main(String[] args) throws Exception {
         final String cmd = args.length > 0 ? args[0] : "status";
-        final String match = args.length > 1 ? args[1] : "X200BT";
+        final String match = args.length > 1 ? args[1] : "";
 
         Looper.prepareMainLooper();
         final Context ctx = new ShellContext(systemContext());
         if (cmd.equals("daemon")) {
             Daemon.run(ctx, match);
             return;
+        }
+        if (match.isEmpty()) {
+            System.out.println("用法：HfpTool <status|off|on> <耳機名稱關鍵字>　或　HfpTool daemon [耳機名稱關鍵字]");
+            System.exit(1);
         }
         Constructor<BluetoothManager> bmCtor = BluetoothManager.class.getDeclaredConstructor(Context.class);
         bmCtor.setAccessible(true);

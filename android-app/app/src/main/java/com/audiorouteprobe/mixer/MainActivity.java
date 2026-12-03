@@ -1,6 +1,7 @@
 package com.audiorouteprobe.mixer;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.os.Bundle;
@@ -8,6 +9,7 @@ import android.os.SystemClock;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
+import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
@@ -15,6 +17,8 @@ import android.widget.SeekBar;
 import android.widget.Switch;
 import android.widget.TextView;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.Executors;
@@ -33,10 +37,15 @@ public class MainActivity extends Activity {
 
     private TextView state, detail;
     private Switch runSwitch;
+    private Button pickButton;
+    /** 背景程式回報的選擇：auto 或耳機位址 */
+    private String selected = "auto";
     private ProgressBar voiceMeter, musicMeter;
     private Slider master, voice, music;
     private boolean updatingSwitch;
     private long switchBusyUntil;
+    /** 錯誤訊息顯示到這個時間，之前不被狀態蓋掉 */
+    private long errorUntil;
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -68,6 +77,13 @@ public class MainActivity extends Activity {
         });
         col.addView(runSwitch);
 
+        col.addView(section("耳機"));
+        pickButton = new Button(this);
+        pickButton.setText("選擇耳機");
+        pickButton.setAllCaps(false);
+        pickButton.setOnClickListener(v -> pickHeadset());
+        col.addView(pickButton);
+
         col.addView(section("即時音量"));
         col.addView(text("朋友聲音", 14, false));
         voiceMeter = meter();
@@ -84,7 +100,7 @@ public class MainActivity extends Activity {
         col.addView(voice.view);
         col.addView(music.view);
 
-        TextView help = text("手機重開機後背景程式會停止：手機接電腦、執行 android-tools\\start.ps1 再打開這個 App。"
+        TextView help = text("手機重開機後背景程式會停止：手機接電腦、執行 start 腳本（start.ps1 或 start.sh）再打開這個 App。"
                 + "關掉跑步模式會恢復耳機的通話功能。", 13, false);
         help.setPadding(0, dp(24), 0, 0);
         help.setAlpha(0.7f);
@@ -120,7 +136,10 @@ public class MainActivity extends Activity {
         io.execute(() -> {
             String r = link.send(cmd);
             if (r != null && r.startsWith("err")) {
-                runOnUiThread(() -> detail.setText("⚠ " + r.substring(3).trim()));
+                runOnUiThread(() -> {
+                    detail.setText("⚠ " + r.substring(3).trim());
+                    errorUntil = SystemClock.elapsedRealtime() + 5000;
+                });
             }
             poll();
         });
@@ -136,10 +155,12 @@ public class MainActivity extends Activity {
         if (s == null) {
             state.setText("⚠ 背景程式沒在跑");
             state.setTextColor(Color.rgb(0xC6, 0x28, 0x28));
-            detail.setText("手機接電腦、執行 android-tools\\start.ps1 啟動它。");
+            detail.setText("手機接電腦、執行 start 腳本（start.ps1 或 start.sh）啟動它。");
             runSwitch.setEnabled(false);
+            pickButton.setEnabled(false);
             return;
         }
+        pickButton.setEnabled(true);
         boolean running = "1".equals(s.get("running"));
         boolean inCall = "1".equals(s.get("incall"));
         state.setText(running ? "● 轉送中" : "○ 已關閉");
@@ -148,7 +169,14 @@ public class MainActivity extends Activity {
         String hfp = s.get("hfp");
         String hfpText = "off".equals(hfp) ? "關（你的聲音用手機麥克風）" : "on".equals(hfp) ? "開（一般模式）" : "?";
         String routeText = running ? "｜輸出：" + s.get("route") : "";
-        detail.setText("耳機通話功能：" + hfpText + "\n" + (inCall ? "通話中" : "沒有通話") + routeText);
+        String headset = s.get("headset");
+        String headsetText = headset == null || headset.isEmpty() ? "（沒有連著的藍牙耳機）" : headset.replace('_', ' ');
+        String sel = s.get("selected");
+        selected = sel == null ? "auto" : sel;
+        boolean auto = "auto".equals(selected);
+        pickButton.setText("選擇耳機：" + (auto ? "自動" : headsetText));
+        if (SystemClock.elapsedRealtime() > errorUntil) detail.setText("耳機：" + headsetText + "\n耳機通話功能：" + hfpText + "\n"
+                + (inCall ? "通話中" : "沒有通話") + routeText);
 
         if (SystemClock.elapsedRealtime() > switchBusyUntil || runSwitch.isChecked() == running) {
             updatingSwitch = true;
@@ -161,6 +189,60 @@ public class MainActivity extends Activity {
         master.show(s.get("master"));
         voice.show(s.get("voice"));
         music.show(s.get("music"));
+    }
+
+    // MARK: 選耳機
+
+    /** 一副已配對的音訊裝置（來自背景程式的 devices 指令） */
+    private static final class Headset {
+        final String address, name;
+        final boolean connected;
+        Headset(String address, boolean connected, String name) {
+            this.address = address;
+            this.connected = connected;
+            this.name = name;
+        }
+    }
+
+    private void pickHeadset() {
+        pickButton.setEnabled(false);
+        io.execute(() -> {
+            String r = link.send("devices");
+            List<Headset> list = new ArrayList<>();
+            if (r != null && r.startsWith("ok")) {
+                for (String part : r.split("	")) {
+                    String[] f = part.split(",", 3);
+                    if (f.length == 3) list.add(new Headset(f[0], "1".equals(f[1]), f[2]));
+                }
+            }
+            runOnUiThread(() -> {
+                pickButton.setEnabled(true);
+                if (r == null) {
+                    detail.setText("⚠ 連不到背景程式");
+                    return;
+                }
+                showPicker(list);
+            });
+        });
+    }
+
+    private void showPicker(List<Headset> list) {
+        String[] labels = new String[list.size() + 1];
+        labels[0] = "自動（開啟跑步模式時連著的那一副）";
+        int checked = 0;
+        for (int i = 0; i < list.size(); i++) {
+            Headset h = list.get(i);
+            labels[i + 1] = h.name + (h.connected ? "　（已連線）" : "");
+            if (h.address.equalsIgnoreCase(selected)) checked = i + 1;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(list.isEmpty() ? "沒有已配對的藍牙耳機" : "要混音到哪副耳機")
+                .setSingleChoiceItems(labels, checked, (dlg, which) -> {
+                    dlg.dismiss();
+                    send("select " + (which == 0 ? "auto" : list.get(which - 1).address));
+                })
+                .setNegativeButton("取消", null)
+                .show();
     }
 
     // MARK: 介面元件
