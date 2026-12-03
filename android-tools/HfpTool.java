@@ -56,6 +56,10 @@ public class HfpTool {
 
         Looper.prepareMainLooper();
         final Context ctx = new ShellContext(systemContext());
+        if (cmd.equals("mix")) {
+            Mixer.run(ctx, match);
+            return;
+        }
         Constructor<BluetoothManager> bmCtor = BluetoothManager.class.getDeclaredConstructor(Context.class);
         bmCtor.setAccessible(true);
         BluetoothManager bm = bmCtor.newInstance(ctx);

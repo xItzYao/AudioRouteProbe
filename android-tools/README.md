@@ -1,21 +1,32 @@
-# HfpTool（Android）
+# Android 工具（Pixel，adb shell 權限）
 
-用 adb shell 的權限，關掉／打開某副藍牙耳機的「通話（HFP）」功能，只留下音樂（A2DP）。
-等於舊版 Android 藍牙設定頁裡的「電話通話」開關（Android 17 的設定頁已經沒有）。
+`HfpTool` 以 adb shell 的身分執行（`app_process`），用 shell 才有的系統權限：
 
-編譯（Android Studio 的 JDK＋SDK）：javac → d8 成 classes.dex，推到 `/data/local/tmp/hfptool.dex`。
+| 指令 | 作用 |
+|---|---|
+| `status` | 看耳機「通話（HFP）」目前允許還是禁止 |
+| `off` / `on` | 關掉／打開耳機的通話功能，只留音樂（A2DP）。等於舊版 Android 藍牙設定的「電話通話」開關 |
+| `mix` | **混音轉送**：攔下其他 App 的聲音（Discord 通話語音、媒體），用自己的一條媒體播放指定送到耳機 A2DP |
 
+第二個參數是耳機名稱關鍵字，預設 `X200BT`。
+
+## 用法
+
+```powershell
+.\build.ps1      # 編譯並推到 /data/local/tmp/hfptool.dex
+adb shell "CLASSPATH=/data/local/tmp/hfptool.dex app_process / HfpTool off"
+adb shell "CLASSPATH=/data/local/tmp/hfptool.dex setsid nohup app_process / HfpTool mix > /data/local/tmp/mix.log 2>&1 < /dev/null &"
+adb shell cat /data/local/tmp/mix.log                       # 看轉送狀態
+adb shell "kill \$(pidof app_process)"                       # 不要用 pkill -f：會連自己的 shell 一起殺掉
+adb shell "CLASSPATH=/data/local/tmp/hfptool.dex app_process / HfpTool on"
 ```
-adb shell CLASSPATH=/data/local/tmp/hfptool.dex app_process / HfpTool status   # 看目前狀態
-adb shell CLASSPATH=/data/local/tmp/hfptool.dex app_process / HfpTool off      # 關掉通話（HFP）
-adb shell CLASSPATH=/data/local/tmp/hfptool.dex app_process / HfpTool on       # 打開通話（HFP）
-```
 
-第二個參數可以指定耳機名稱關鍵字，預設 `X200BT`。設定會一直保留（重開機也一樣），直到用 `on` 改回來。
+- `mix` 拔掉傳輸線也會繼續跑；手機重開機就要再啟動一次。程式結束時系統自動撤銷攔截。
+- `stubs/` 是 `AudioPolicy` 等系統 API 的空殼，只用來編譯，不會打包進 dex。
 
 ## 已測過、不要再試
 
-- **HFP 關掉**：X200BT 只剩 A2DP 時，Discord 通話的聲音會改從手機出來（Android 不讓通話聲音走 A2DP）。
+- **只關 HFP**：X200BT 只剩 A2DP 時，Discord 通話中**所有聲音（含 YT Music）**都改從手機出來。
 - **把通話策略（STRATEGY_PHONE）的偏好裝置設成 A2DP**（`setPreferredDeviceForStrategy`）：Pixel 7 Pro／Android 17
   會讓 system_server 當掉並重啟（Telecom 的 `CallAudioRouteController.getPreferredDeviceAudioRoute` 遇到 A2DP 會 NullPointerException），
-  通話也會中斷。這段程式已經移除。
+  通話也會中斷。
